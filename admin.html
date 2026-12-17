@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Synovatic Quiz - Admin</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+:root{--bg:#f2f7ef;--card:#fff;--ink:#10261a;--mut:#58705f;--line:#d9e7d8;--soft:#e8f3e3;--d:#003813;--p:#00964A;--s:#89C53F;--bad:#d64545}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--d);color:#fff;padding:12px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+header b{letter-spacing:.06em}main{max-width:1250px;margin:0 auto;padding:20px 16px 50px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px;box-shadow:0 6px 20px rgba(0,56,19,.08)}
+input,select,textarea,button{font:inherit}input,select,textarea{padding:9px 12px;border:2px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+button{border:0;border-radius:10px;padding:9px 16px;background:var(--d);color:#fff;font-weight:700;cursor:pointer}button:hover{background:var(--p)}
+button.alt{background:var(--soft);color:var(--d)}button.bad{background:var(--bad)}
+#login{max-width:380px;margin:12vh auto}#login input{width:100%;margin:6px 0 12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.stat{background:var(--soft);border-radius:12px;padding:12px 14px}.stat b{display:block;font-size:1.6rem;color:var(--d)}.stat span{color:var(--mut);font-size:.85rem}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}.bar input[type=search]{flex:1;min-width:200px}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:900px}
+th,td{padding:9px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}th{cursor:pointer;color:var(--mut);font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;user-select:none}
+tr.row:hover{background:var(--soft);cursor:pointer}
+.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:.8rem;font-weight:700;background:var(--soft);color:var(--d)}
+.st-shortlisted,.st-interview{background:#fff3c4;color:#6b5200}.st-hired{background:#cdeedb;color:#00502a}.st-rejected{background:#f8d7d7;color:#8a1f1f}
+.flag{color:var(--bad);font-weight:700}
+#detail{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 12px;z-index:9}
+#detail.on{display:flex}#detail .card{max-width:720px;width:100%;margin:0}
+.rounds{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+.kv{display:grid;grid-template-columns:170px 1fr;gap:4px 12px;margin:10px 0}.kv span:nth-child(odd){color:var(--mut)}
+textarea{width:100%;min-height:90px}.msg{color:var(--bad);min-height:1.4em}
+</style></head><body>
+
+<section id="login" class="card"><h2 style="margin-top:0">Admin sign in</h2>
+<label>Email<input id="em" type="email" autocomplete="username"></label>
+<label>Password<input id="pw" type="password" autocomplete="current-password"></label>
+<button id="go" style="width:100%">Sign in</button><p class="msg" id="lmsg"></p></section>
+
+<div id="app" hidden>
+<header><b>SYNOVATIC QUIZ - ADMIN</b><span><span id="who" style="opacity:.8;margin-right:12px"></span><button class="alt" id="out">Sign out</button></span></header>
+<main>
+<div class="stats card" id="stats"></div>
+<div class="card">
+ <div class="bar">
+  <input type="search" id="q" placeholder="Search name or position">
+  <select id="fpos"><option value="">All positions</option></select>
+  <select id="fst"><option value="">All statuses</option><option>new</option><option>shortlisted</option><option>interview</option><option>hired</option><option>rejected</option></select>
+  <label>From <input type="date" id="d1"></label><label>To <input type="date" id="d2"></label>
+  <button class="alt" id="ref">Refresh</button><button id="csv">Export CSV</button>
+ </div>
+ <div class="wrap"><table><thead><tr id="th"></tr></thead><tbody id="tb"></tbody></table></div>
+ <p id="empty" style="color:var(--mut)" hidden>No submissions match.</p><p class="msg" id="amsg"></p>
+</div></main></div>
+<div id="detail"><div class="card" id="dc"></div></div>
+
+<script>
+const BACKEND={url:'https://YOUR-PROJECT-REF.supabase.co',anonKey:'YOUR-ANON-PUBLIC-KEY'}; // same values as the quiz
+const sb=supabase.createClient(BACKEND.url,BACKEND.anonKey);
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mmss=ms=>{const s=Math.round((ms||0)/1000);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+const dt=v=>v?new Date(v).toLocaleString():'';
+const COLS=[['completed_at','Completed',r=>dt(r.completed_at||r.created_at)],['applicant_name','Applicant',r=>esc(r.applicant_name)],['position','Position',r=>esc(r.position)],
+ ['score','Score',r=>'<b>'+r.score+'</b>/100'],['accuracy','Accuracy',r=>r.accuracy+'%'],['total_ms','Time',r=>mmss(r.total_ms)],
+ ['left_page_count','Left page',r=>r.left_page_count?'<span class="flag">'+r.left_page_count+'x</span>':'0'],['refresh_count','Refresh',r=>r.refresh_count?'<span class="flag">'+r.refresh_count+'</span>':'0'],
+ ['status','Status',r=>'<span class="pill st-'+r.status+'">'+r.status+'</span>']];
+let rows=[],sort={k:'completed_at',d:-1};
+
+async function guard(){
+ const{data:{session}}=await sb.auth.getSession();
+ if(!session){$('login').hidden=false;$('app').hidden=true;return}
+ const{data,error}=await sb.from('quiz_attempts').select('*').order('created_at',{ascending:false}).limit(5000);
+ if(error){await sb.auth.signOut();$('login').hidden=false;$('app').hidden=true;$('lmsg').textContent='Signed in, but this account is not an admin.';return}
+ $('login').hidden=true;$('app').hidden=false;$('who').textContent=session.user.email;rows=data;
+ const ps=[...new Set(rows.map(r=>r.position))].sort();$('fpos').innerHTML='<option value="">All positions</option>'+ps.map(p=>`<option>${esc(p)}</option>`).join('');render();
+}
+$('go').onclick=async()=>{$('lmsg').textContent='';const{error}=await sb.auth.signInWithPassword({email:$('em').value.trim(),password:$('pw').value});if(error)$('lmsg').textContent=error.message;else guard()};
+$('pw').addEventListener('keydown',e=>{if(e.key==='Enter')$('go').click()});
+$('out').onclick=async()=>{await sb.auth.signOut();location.reload()};$('ref').onclick=guard;
+
+function filtered(){const q=$('q').value.toLowerCase(),p=$('fpos').value,st=$('fst').value,a=$('d1').value,b=$('d2').value;
+ return rows.filter(r=>(!q||(r.applicant_name+' '+r.position).toLowerCase().includes(q))&&(!p||r.position===p)&&(!st||r.status===st)&&
+  (!a||new Date(r.created_at)>=new Date(a))&&(!b||new Date(r.created_at)<new Date(b+'T23:59:59'))).sort((x,y)=>{const A=x[sort.k]??'',B=y[sort.k]??'';return(A>B?1:A<B?-1:0)*sort.d})}
+function render(){
+ $('th').innerHTML=COLS.map(c=>`<th data-k="${c[0]}">${c[1]}${sort.k===c[0]?(sort.d>0?' ▲':' ▼'):''}</th>`).join('');
+ $('th').querySelectorAll('th').forEach(h=>h.onclick=()=>{sort={k:h.dataset.k,d:sort.k===h.dataset.k?-sort.d:-1};render()});
+ const f=filtered();$('empty').hidden=!!f.length;
+ $('tb').innerHTML=f.map(r=>`<tr class="row" data-id="${r.id}">${COLS.map(c=>'<td>'+c[2](r)+'</td>').join('')}</tr>`).join('');
+ $('tb').querySelectorAll('tr').forEach(t=>t.onclick=()=>open(t.dataset.id));
+ const n=f.length,avg=k=>n?(f.reduce((s,r)=>s+(+r[k]||0),0)/n):0;
+ $('stats').innerHTML=[['Submissions',n],['Average score',avg('score').toFixed(1)],['Highest score',n?Math.max(...f.map(r=>+r.score)):0],['Average time',mmss(avg('total_ms'))],['Left the page',f.filter(r=>r.left_page_count>0).length],['Shortlisted+',f.filter(r=>['shortlisted','interview','hired'].includes(r.status)).length]].map(s=>`<div class="stat"><b>${s[1]}</b><span>${s[0]}</span></div>`).join('');
+}
+['q','fpos','fst','d1','d2'].forEach(i=>$(i).addEventListener('input',render));
+
+function open(id){const r=rows.find(x=>x.id===id);if(!r)return;const names=['Spot the Difference','Number Hunter','Pattern Inspector','Rotation Puzzle'];
+ const dup=rows.filter(x=>x.id!==r.id&&x.applicant_name.trim().toLowerCase()===r.applicant_name.trim().toLowerCase()).length;
+ $('dc').innerHTML=`<div class="bar" style="justify-content:space-between"><h2 style="margin:0">${esc(r.applicant_name)}</h2><button class="alt" id="x">Close</button></div>
+ <p style="margin:0;color:var(--mut)">${esc(r.position)}${dup?` &middot; <span class="flag">${dup} other submission(s) under this name</span>`:''}</p>
+ <div class="stats" style="margin-top:12px"><div class="stat"><b>${r.score}</b><span>Overall /100</span></div><div class="stat"><b>${r.accuracy}%</b><span>Accuracy</span></div><div class="stat"><b>${mmss(r.total_ms)}</b><span>Total time</span></div></div>
+ <div class="rounds">${names.map((n,i)=>`<div class="stat"><b>${r['r'+(i+1)+'_score']}/25</b><span>${n}<br>${mmss(r['r'+(i+1)+'_ms'])}</span></div>`).join('')}</div>
+ <div class="kv"><span>Correct / wrong / missed</span><span>${r.correct} / ${r.incorrect} / ${r.missed}</span><span>Started</span><span>${dt(r.started_at)}</span><span>Completed</span><span>${dt(r.completed_at)}</span>
+ <span>Left the page</span><span>${r.left_page_count}x (${mmss(r.away_ms)} away)</span><span>Page refreshes</span><span>${r.refresh_count}</span><span>Language</span><span>${esc(r.language)}</span>
+ <span>Device</span><span style="white-space:normal">${esc(r.screen)} &middot; ${esc(r.timezone)}<br><small>${esc(r.user_agent)}</small></span></div>
+ <label>Status <select id="ds">${['new','shortlisted','interview','hired','rejected'].map(s=>`<option ${s===r.status?'selected':''}>${s}</option>`).join('')}</select></label>
+ <label style="display:block;margin-top:10px">Notes<textarea id="dn">${esc(r.notes||'')}</textarea></label>
+ <div class="bar" style="margin-top:12px"><button id="sv">Save</button><button class="bad" id="del">Delete submission</button><span class="msg" id="dm"></span></div>`;
+ $('detail').classList.add('on');$('x').onclick=()=>$('detail').classList.remove('on');
+ $('sv').onclick=async()=>{const{error}=await sb.from('quiz_attempts').update({status:$('ds').value,notes:$('dn').value||null}).eq('id',id);if(error){$('dm').textContent=error.message;return}r.status=$('ds').value;r.notes=$('dn').value;render();$('detail').classList.remove('on')};
+ $('del').onclick=async()=>{if(!confirm('Permanently delete this submission?'))return;const{error}=await sb.from('quiz_attempts').delete().eq('id',id);if(error){$('dm').textContent=error.message;return}rows=rows.filter(x=>x.id!==id);render();$('detail').classList.remove('on')};
+}
+$('detail').addEventListener('click',e=>{if(e.target===$('detail'))$('detail').classList.remove('on')});
+
+$('csv').onclick=()=>{const h=['Completed','Applicant','Position','Status','Score','Accuracy %','Round1','Round2','Round3','Round4','Round1 time','Round2 time','Round3 time','Round4 time','Correct','Incorrect','Missed','Total time','Left page','Away time','Refreshes','Language','Timezone','Notes'];
+ const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+ const lines=filtered().map(r=>[dt(r.completed_at||r.created_at),r.applicant_name,r.position,r.status,r.score,r.accuracy,r.r1_score,r.r2_score,r.r3_score,r.r4_score,mmss(r.r1_ms),mmss(r.r2_ms),mmss(r.r3_ms),mmss(r.r4_ms),r.correct,r.incorrect,r.missed,mmss(r.total_ms),r.left_page_count,mmss(r.away_ms),r.refresh_count,r.language,r.timezone,r.notes].map(q).join(','));
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+h.map(q).join(',')+'\n'+lines.join('\n')],{type:'text/csv'}));a.download='synovatic-applicants.csv';a.click()};
+guard();
+</script></body></html>
